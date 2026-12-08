@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Байес в машинном обучении: от шума к функции потерь</title>
+<meta name="claude:search" content="Интерактивный русскоязычный конспект о том, как формула Байеса связывает шум в данных и прайор на веса с функциями потерь MSE и MAE и регуляризацией L1 и L2. Есть ползунки для нормального распределения и для прайора, графики путей сжатия ridge и lasso, таблицы выбора метода. Похоже на учебный разбор MLE, MAP, ridge, lasso и Elastic net.">
+
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--line:#e3e3e3;--card:#f6f6f4;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#191919;--fg:#efefef;--mut:#9c9c9c;--line:#303030;--card:#222}}
+:root[data-theme="dark"]{--bg:#191919;--fg:#efefef;--mut:#9c9c9c;--line:#303030;--card:#222}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 48px}
+h1{font-size:26px;line-height:1.25;margin:.2em 0}h2{font-size:20px;margin:2em 0 .4em}
+.card{background:var(--card);border-radius:10px;padding:10px 14px;margin:12px 0}
+.sc{overflow-x:auto}table{border-collapse:collapse;font-size:14px;min-width:560px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:13.5px}pre{background:var(--card);padding:10px;border-radius:8px;overflow-x:auto}
+.cv{position:relative;height:250px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--mut);margin:6px 0}
+input[type=range]{flex:1;min-width:140px}
+details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;margin:10px 0}summary{cursor:pointer;font-weight:500}
+small,.lg{color:var(--mut);font-size:13px}.lg span{margin-right:14px}b.k{font-weight:500}
+</style></head><body><main>
+<h1>Байес в машинном обучении: от шума к функции потерь</h1>
+<p class="card"><small>Сокращения: MSE (Mean Squared Error) — средняя квадратичная ошибка; MAE (Mean Absolute Error) — средняя абсолютная ошибка; MLE (Maximum Likelihood Estimation) — оценка максимального правдоподобия; MAP (Maximum A Posteriori) — максимум апостериорной плотности; МНК — метод наименьших квадратов (минимизация MSE); L1 и L2 — штрафы Σ|w| и Σw²; ridge — регуляризация L2, lasso — L1.</small></p>
+
+<h2>1. Главная идея</h2>
+<p>В модели два независимых источника распределений. <b class="k">Шум в данных</b> определяет функцию потерь, <b class="k">прайор на веса</b> (наши ожидания о весах до данных) определяет штраф. Это два разных выбора, и любая комбинация возможна.</p>
+<div class="sc"><table><tr><th>Прайор на веса →<br>Шум в данных ↓</th><th>плоский</th><th>нормальный (τ)</th><th>лапласовский (b)</th><th>нормальный × лапласовский</th></tr>
+<tr><td>нормальный (σ)</td><td>MSE</td><td>MSE + λΣw², λ = σ²/τ² (ridge, L2)</td><td>MSE + λΣ|w|, λ = 2σ²/b (lasso, L1)</td><td>MSE + λ₁Σ|w| + λ₂Σw² (Elastic net)</td></tr>
+<tr><td>лапласовский (s)</td><td>MAE</td><td>MAE + λΣw², λ = s/(2τ²)</td><td>MAE + λΣ|w|, λ = s/b</td><td>MAE + λ₁Σ|w| + λ₂Σw²</td></tr></table></div>
+<small>Левая часть («MSE» или «MAE») приходит от шума в данных, правая («+ λ…») от прайора весов.</small>
+
+<h2>2. Нормальное распределение</h2>
+<pre>N(y; μ, σ²) = 1/(σ·√(2π)) · exp( −(y − μ)² / (2σ²) )</pre>
+<p>μ сдвигает колокол, не меняя формы. σ задаёт ширину: чем меньше σ, тем уже и выше колокол, площадь всегда равна 1. Плотность не вероятность: вероятность это площадь под кривой, а высота может быть больше 1.</p>
+<div class="row"><label>μ</label><input type="range" id="mu" min="-3" max="3" step="0.1" value="0"><span id="mv">0.0</span><label>σ</label><input type="range" id="sg" min="0.3" max="3" step="0.1" value="1"><span id="sv">1.0</span></div>
+<div class="lg"><span style="color:#f47230">■ μ ± σ ≈ 68%</span><span style="color:#257de0">■ μ ± 2σ ≈ 95%</span>Высота пика = <span id="pk" style="margin:0"></span></div>
+<div class="cv"><canvas id="c1" role="img" aria-label="Колокол нормального распределения с настраиваемыми центром и σ">Нормальная плотность.</canvas></div>
+
+<h2>3. Распределение Лапласа и сравнение</h2>
+<pre>P(y) = 1/(2b) · exp( −|y − μ| / b )       дисперсия = 2b²</pre>
+<p>Острый пик в центре и более тяжёлые хвосты. Для сравнения с нормальным при той же дисперсии берут b = σ/√2. Куртозис (мера тяжести хвостов) 3 у нормального и 6 у лапласовского; эксцесс = куртозис − 3, то есть 0 и 3. Одни и те же колокола могут играть две роли: распределение шума в данных или прайор на веса.</p>
+<div class="lg"><span style="color:#257de0">— нормальный (σ = 1)</span><span style="color:#f47230">- - Лапласа (b = 0.71)</span></div>
+<div class="cv" style="height:190px"><canvas id="c2a" role="img" aria-label="Плотности нормального и лапласовского распределений, линейная шкала">Плотности.</canvas></div>
+<div class="cv" style="height:190px"><canvas id="c2b" role="img" aria-label="Те же плотности в логарифмической шкале: у Лапласа хвосты тяжелее">Плотности, лог-шкала.</canvas></div>
+
+<h2>4. Формула Байеса для параметров</h2>
+<pre>P(w | D) = P(D | w) · P(w) / P(D)</pre>
+<div class="sc"><table><tr><th>Элемент</th><th>Смысл в ML</th><th>Аналог в медтесте</th></tr>
+<tr><td>P(w | D), апостериор</td><td>Плотность распределения w после того, как мы увидели данные (прайор, обновлённый данными)</td><td>Вероятность болезни после положительного теста</td></tr>
+<tr><td>P(D | w), правдоподобие</td><td>Насколько вероятны такие данные, если верна модель с параметрами w</td><td>Как часто тест положителен у больного</td></tr>
+<tr><td>P(w), прайор</td><td>Что мы считали правдоподобным для w до данных</td><td>Базовая частота болезни (1%)</td></tr>
+<tr><td>P(D), evidence</td><td>Вероятность таких данных в среднем по всем w с весами из прайора: ∫P(D|w)P(w)dw</td><td>Общая вероятность положительного теста</td></tr></table></div>
+<details><summary>Вывод MAP по шагам</summary>
+<ol><li>Логарифм: log P(w|D) = log P(D|w) + log P(w) − log P(D). Логарифм монотонный, максимум не сдвигается.</li>
+<li>P(D) — число, от w не зависит, при поиске максимума отбрасывается.</li>
+<li>Шум нормальный: log P(D|w) = −Σ(y − wx)²/(2σ²) + const. Шум лапласовский: −Σ|y − wx|/s + const.</li>
+<li>Прайор нормальный: log P(w) = −w²/(2τ²) + const. Лапласовский: −|w|/b + const.</li>
+<li>Умножаем на −2σ² и получаем минимизацию: Σ(y − wx)² + λw², λ = σ²/τ² (L2), или Σ(y − wx)² + λ|w|, λ = 2σ²/b (L1).</li>
+<li>Для одного веса: ridge w = Σxy/(Σx² + λ); lasso w = (Σxy − λ/2)/Σx² при λ &lt; 2Σxy, иначе ровно 0.</li>
+<li>Плоский прайор (P(w) = const) выпадает из формулы, остаётся MLE. Предел τ → ∞ даёт λ → 0, то есть тоже MLE.</li></ol></details>
+
+<h2>5. Сквозной пример: σ считаем по данным</h2>
+<p>Модель y = w·x без свободного члена. Данные синтетические, подобраны так, чтобы оценка шума вышла круглой; процедура та же, что и на реальных данных.</p>
+<div class="sc"><table style="min-width:420px"><tr><th>x</th><th>−2</th><th>−1</th><th>0</th><th>1</th><th>2</th></tr><tr><td>y</td><td>−4.7</td><td>−0.9</td><td>0.6</td><td>0.7</td><td>4.5</td></tr><tr><td>остаток r = y − 2x</td><td>−0.7</td><td>1.1</td><td>0.6</td><td>−1.3</td><td>0.5</td></tr></table></div>
+<pre>Σx² = 10,  Σxy = 20            →  w_MLE = 20/10 = 2.0
+Σr² = 0.49+1.21+0.36+1.69+0.25 = 4.0
+σ̂² = Σr²/(n − 1) = 4/4 = 1     →  σ̂ = 1   (делитель n даёт 0.8)</pre>
+<p>σ получена из данных. τ — наш выбор, поэтому её двигаем ползунком. Ридж-ответ: w = 20/(10 + λ), среднее взвешенное между 2 (вес 10, информация данных Σx²/σ²) и 0 (вес 1/τ², информация прайора).</p>
+<div class="row"><label>τ</label><input type="range" id="ts" min="-1" max="0.7" step="0.01" value="-0.3"><span id="tv">0.50</span></div>
+<div class="lg"><span style="color:#00b894">··· прайор</span><span style="color:#257de0">— правдоподобие</span><span style="color:#f47230">— апостериор</span></div>
+<div class="cv"><canvas id="c3" role="img" aria-label="Прайор, правдоподобие и апостериор для w при настраиваемом τ">Прайор × правдоподобие = апостериор.</canvas></div>
+<p class="card">Нормальный прайор: λ = σ²/τ² = <b id="r1"></b>, w_MAP = <b id="r2"></b> (ridge). Лапласовский прайор той же дисперсии (b = τ/√2): λ = 2σ²/b = <b id="r3"></b>, w_MAP = <b id="r4"></b> (lasso). Без прайора w_MLE = 2.000.</p>
+
+<h2>6. Почему L1 даёт нули, а L2 нет</h2>
+<p>Силу, тянущую w к нулю, даёт производная штрафа: у L2 это 2λw (у нуля стремится к нулю), у L1 это λ·sign(w) (постоянная даже рядом с нулём). Данные тянут от нуля с силой 2Σxy = 40, и L1 побеждает при λ ≥ 40. Это острый пик лапласовского прайора в нуле.</p>
+<div class="lg"><span style="color:#f47230">— ridge (L2)</span><span style="color:#257de0">- - lasso (L1)</span></div>
+<div class="cv"><canvas id="c4" role="img" aria-label="Оценка w в зависимости от λ: ridge убывает плавно, lasso достигает нуля при λ = 40">Пути сжатия.</canvas></div>
+
+<h2>7. Что выбирать</h2>
+<p><b class="k">Развилка А: потери</b> (что делает шум и что вы хотите предсказывать).</p>
+<div class="sc"><table><tr><th>Потери</th><th>Когда</th><th>Цена</th></tr>
+<tr><td>MSE</td><td>Шум примерно нормальный, выбросов мало; нужно предсказывать среднее</td><td>Выбросы сильно тянут подгонку</td></tr>
+<tr><td>MAE</td><td>Тяжёлые хвосты и выбросы; нужно предсказывать медиану (время доставки, цены)</td><td>Негладкая в нуле, решение итеративное, может быть неединственным</td></tr>
+<tr><td>Huber (квадрат для малых ошибок, модуль для больших, порог δ)</td><td>Основная масса точек нормальная, но есть выбросы</td><td>Дополнительный параметр δ</td></tr></table></div>
+<p><b class="k">Развилка Б: штраф на веса</b> (чего вы ждёте от весов).</p>
+<div class="sc"><table><tr><th>Штраф</th><th>Когда</th><th>Цена</th></tr>
+<tr><td>Нет</td><td>Признаков мало, точек много, коллинеарности нет</td><td>Риск переобучения при росте числа признаков</td></tr>
+<tr><td>L2 (ridge)</td><td>Много признаков, почти все чуть-чуть полезны, они коррелированы</td><td>Ничего не обнуляет</td></tr>
+<tr><td>L1 (lasso)</td><td>Много признаков, полезны немногие; нужны отбор и интерпретируемость</td><td>Нестабилен при сильно коррелированных признаках; при p &gt; n оставляет не более n признаков</td></tr>
+<tr><td>Elastic net</td><td>Много коррелированных признаков и нужна разреженность</td><td>Два гиперпараметра (λ и доля L1)</td></tr></table></div>
+<p>Elastic net — прайор не «смесь», а произведение ядер: P(w) ∝ exp(−λ₁|w| − λ₂w²), поэтому штрафы складываются. Он склонен оставлять коррелированные признаки группой с близкими весами. Общие правила: стандартизировать признаки, свободный член не штрафовать, λ подбирать кросс-валидацией (проверкой на отложенных данных). Это эвристики, последнее слово за качеством на отложенных данных.</p>
+
+<h2>8. Частые путаницы</h2>
+<ul><li>Лапласовский шум и L1-штраф разные вещи: первый даёт MAE, второй приходит от прайора весов.</li>
+<li>σ оценивается по остаткам, τ выбирается, λ подбирают кросс-валидацией; для MAP важно только отношение σ²/τ².</li>
+<li>Знаменатель P(D) не зависит от w, поэтому выпадает; при плоском прайоре выпадает и P(w), остаётся MLE.</li>
+<li>Нули даёт именно точечная оценка MAP с L1; полное байесовское усреднение по лапласовскому апостериору точных нулей не даёт.</li></ul>
+<details><summary>Словарь</summary><small>
+Данные D: пары (x, y). Параметры w (в общем виде θ): подбираемые числа. Остаток r = y − w·x. Плотность: функция, площадь под которой даёт вероятность. Шум: случайное отклонение y от идеальной прямой, свойство данных. Прайор: ожидания о весах до данных. Правдоподобие: насколько вероятны данные при заданных w. Апостериор: плотность w после данных. Evidence: P(D), число. argmax: значение аргумента, при котором функция максимальна. Функция потерь: число, которое минимизируем. Регуляризация: штраф к потерям. λ: сила штрафа. Гиперпараметр: параметр, выбираемый, а не подгоняемый напрямую (λ, τ). Кросс-валидация: проверка на данных, не участвовавших в подгонке. Стандартизация: приведение признаков к одному масштабу. Мультиколлинеарность: сильная зависимость признаков друг от друга. Условное среднее и медиана: среднее и медиана y при данном x (MSE оценивает первое, MAE второе). Несмещённая оценка σ²: делитель n − 1 (число точек минус число подогнанных параметров).</small></details>
+</main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+Chart.defaults.color=(getComputedStyle(document.documentElement).getPropertyValue('--mut')||'#666').trim();
+const G='rgba(128,128,128,.22)';
+const N=(x,m,s)=>Math.exp(-Math.pow(x-m,2)/(2*s*s))/(s*Math.sqrt(2*Math.PI));
+const Lp=(x,b)=>Math.exp(-Math.abs(x)/b)/(2*b);
+const rng=(a,b,n)=>Array.from({length:n+1},(_,i)=>a+(b-a)*i/n);
+function line(f,xs,c,d,w,fl){return{data:xs.map(x=>({x:x,y:f(x)})),borderColor:c,borderWidth:w==null?2:w,borderDash:d||[],pointRadius:0,showLine:true,tension:0,fill:fl?'origin':false,backgroundColor:c+'33'}}
+function mk(id,ds,xo,yo){return new Chart($(id),{type:'scatter',data:{datasets:ds},options:{animation:false,responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{enabled:false}},scales:{x:Object.assign({type:'linear',grid:{color:G}},xo),y:Object.assign({grid:{color:G}},yo)}}})}
+const x1=rng(-8,8,320);
+const c1=mk('c1',[],{min:-8,max:8,title:{display:true,text:'y'}},{min:0,max:1.4,title:{display:true,text:'плотность'}});
+function u1(){const m=+$('mu').value,s=+$('sg').value,f=x=>N(x,m,s),sg=k=>x1.filter(x=>Math.abs(x-m)<=k*s);
+c1.data.datasets=[line(f,sg(2),'#257de0',[],0,1),line(f,sg(1),'#f47230',[],0,1),line(f,x1,'#257de0',[],2)];c1.update();
+$('mv').textContent=m.toFixed(1);$('sv').textContent=s.toFixed(1);$('pk').textContent=(1/(s*Math.sqrt(2*Math.PI))).toFixed(2)}
+$('mu').oninput=u1;$('sg').oninput=u1;u1();
+const x2=rng(-6,6,240),bb=1/Math.SQRT2;
+const d2=()=>[line(x=>N(x,0,1),x2,'#257de0'),line(x=>Lp(x,bb),x2,'#f47230',[6,4])];
+mk('c2a',d2(),{min:-6,max:6},{min:0,title:{display:true,text:'плотность'}});
+mk('c2b',d2(),{min:-6,max:6},{type:'logarithmic',min:1e-5,max:1,title:{display:true,text:'плотность (лог. шкала)'}});
+const x3=rng(-1,4,250);
+const c3=mk('c3',[],{min:-1,max:4,title:{display:true,text:'w'}},{min:0,title:{display:true,text:'плотность по w'}});
+function u3(){const t=Math.pow(10,+$('ts').value),lam=1/(t*t),p=10+lam,m=20/p,sd=1/Math.sqrt(p),sl=1/Math.sqrt(10),b=t/Math.SQRT2,l1=2/b,wl=Math.max(0,(20-l1/2)/10);
+c3.data.datasets=[line(w=>N(w,0,t),x3,'#00b894',[2,3]),line(w=>N(w,2,sl),x3,'#257de0'),line(w=>N(w,m,sd),x3,'#f47230',[],3)];
+c3.options.scales.y.max=Math.max(N(0,0,t),N(2,2,sl),N(m,m,sd))*1.1;c3.update();
+$('tv').textContent=t.toFixed(2);$('r1').textContent=lam.toFixed(2);$('r2').textContent=m.toFixed(3);$('r3').textContent=l1.toFixed(2);$('r4').textContent=wl.toFixed(3)}
+$('ts').oninput=u3;u3();
+const x4=rng(0,60,60);
+mk('c4',[line(l=>20/(10+l),x4,'#f47230'),line(l=>Math.max(0,(20-l/2)/10),x4,'#257de0',[6,4]),{data:[{x:40,y:0},{x:40,y:2.1}],borderColor:'#878787',borderWidth:1,borderDash:[2,3],pointRadius:0,showLine:true}],{min:0,max:60,title:{display:true,text:'λ'}},{min:0,max:2.1,title:{display:true,text:'оценка w'}});
+</script></body></html>
